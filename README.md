@@ -5,7 +5,7 @@ A Neo4j property-graph data model for **flavour & fragrance (F&F) creation and m
 ## What's in here
 
 ```
-D:\Givaudian
+D:\Project
 ├─ README.md                     ← you are here (install + load + demo)
 ├─ docs\
 │   └─ data-model.md             ← the design: labels, relationships, rationale, diagram

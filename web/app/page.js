@@ -1,11 +1,14 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GraphView from '../components/GraphView';
+import PatternBuilder from '../components/PatternBuilder';
+import SavedQueriesPanel from '../components/SavedQueriesPanel';
+import SaveQueryDialog from '../components/SaveQueryDialog';
 import { colorFor } from '../lib/palette';
 
 // Saved "perspectives" — curated read-only queries that return subgraphs.
 const PRESETS = [
-  { name: 'Whole graph', q: 'MATCH (n)-[r]->(m) RETURN n, r, m' },
+  { name: 'Whole graph', q: 'MATCH (n) OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m' },
   { name: 'Fixatives → volatile notes', q: "MATCH p=(:Ingredient)-[:INTERACTS_WITH {interactionType:'fixative'}]->(:Ingredient) RETURN p" },
   { name: 'Ingredient interactions', q: 'MATCH p=(:Ingredient)-[:INTERACTS_WITH]->(:Ingredient) RETURN p' },
   { name: 'Compounding recipe', q: "MATCH p=(:Process {id:'proc_compounding'})-[:USES]->(:Ingredient) RETURN p" },
@@ -31,6 +34,20 @@ export default function Page() {
   const [cypher, setCypher] = useState('');
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [fitSignal, setFitSignal] = useState(0);
+  const [activePanel, setActivePanel] = useState(null); // null | 'builder' | 'saved'
+  const [savedQueries, setSavedQueries] = useState([]);
+  const [savedQueriesLoading, setSavedQueriesLoading] = useState(false);
+  const [saveDialogCypher, setSaveDialogCypher] = useState(null); // string when open, null when closed
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const requestFit = useCallback(() => setFitSignal((s) => s + 1), []);
+  const togglePanel = useCallback((name) => setActivePanel((prev) => (prev === name ? null : name)), []);
+
+  // Mirror of the graph state so focus logic can read live node coordinates
+  // (react-force-graph mutates x/y onto these same node objects).
+  const graphRef = useRef(graph);
+  useEffect(() => { graphRef.current = graph; }, [graph]);
 
   const say = (m) => { setStatus(m); setError(''); };
   const fail = (m) => { setError(m); setStatus(''); };
@@ -38,8 +55,9 @@ export default function Page() {
   const replaceGraph = useCallback((g) => {
     const clean = sanitize(g);
     setGraph(clean);
+    requestFit(); // reframe whenever we swap in a whole new graph
     say(`${clean.nodes.length} nodes · ${clean.links.length} relationships`);
-  }, []);
+  }, [requestFit]);
 
   // Merge new nodes/links into the current graph (for expand).
   const mergeGraph = useCallback((g) => {
@@ -52,32 +70,43 @@ export default function Page() {
     });
   }, []);
 
+  const loadMeta = useCallback(async () => {
+    try {
+      const m = await (await fetch('/api/meta', { cache: 'no-store' })).json();
+      if (!m.error) setMeta(m);
+    } catch (_) {}
+  }, []);
+
   const loadFull = useCallback(async () => {
     say('Loading graph…');
+    loadMeta(); // keep legend / db counter in sync with the live database
     try {
-      const r = await fetch('/api/graph');
+      const r = await fetch('/api/graph', { cache: 'no-store' });
       const j = await r.json();
       if (j.error) return fail(j.error);
       replaceGraph(j);
     } catch (e) { fail(String(e)); }
-  }, [replaceGraph]);
+  }, [replaceGraph, loadMeta]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const m = await (await fetch('/api/meta')).json();
-        if (!m.error) setMeta(m);
-      } catch (_) {}
-      loadFull();
-    })();
-  }, [loadFull]);
+  const loadSavedQueries = useCallback(async () => {
+    setSavedQueriesLoading(true);
+    try {
+      const j = await (await fetch('/api/saved-queries', { cache: 'no-store' })).json();
+      if (!j.error) setSavedQueries(j.queries || []);
+    } catch (_) {
+    } finally {
+      setSavedQueriesLoading(false);
+    }
+  }, []);
 
-  const runCypher = useCallback(async (q) => {
+  useEffect(() => { loadFull(); loadSavedQueries(); }, [loadFull, loadSavedQueries]);
+
+  const runCypher = useCallback(async (q, params) => {
     say('Running query…');
     try {
       const r = await fetch('/api/cypher', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q }),
+        body: JSON.stringify({ query: q, params }),
       });
       const j = await r.json();
       if (j.error) return fail(j.error);
@@ -85,6 +114,37 @@ export default function Page() {
       replaceGraph(j);
     } catch (e) { fail(String(e)); }
   }, [replaceGraph]);
+
+  const submitSave = useCallback(async ({ name, description, cypher, createdBy, paramOverrides }) => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      const r = await fetch('/api/saved-queries', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, cypher, createdBy, paramOverrides }),
+      });
+      const j = await r.json();
+      if (!r.ok) { setSaveError(j.error || 'Could not save query.'); return; }
+      setSaveDialogCypher(null);
+      loadSavedQueries();
+      say(`Saved “${name}”`);
+    } catch (e) {
+      setSaveError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }, [loadSavedQueries]);
+
+  const removeSavedQuery = useCallback(async (id) => {
+    try {
+      const r = await fetch(`/api/saved-queries/${id}`, { method: 'DELETE' });
+      const j = await r.json();
+      if (!r.ok) return fail(j.error || 'Could not delete query.');
+      setSavedQueries((prev) => prev.filter((q) => q.id !== id));
+    } catch (e) { fail(String(e)); }
+  }, []);
+
+  const runSavedQuery = useCallback((q, paramValues) => runCypher(q.cypher, paramValues), [runCypher]);
 
   const expand = useCallback(async (id) => {
     try {
@@ -97,28 +157,71 @@ export default function Page() {
     } catch (_) {}
   }, [mergeGraph]);
 
+  // Fly the camera to a node. react-force-graph's own animated centerAt/zoom
+  // get interrupted by the force sim's redraw loop, so we run the tween
+  // ourselves with rAF, calling the INSTANT (duration 0) camera setters each
+  // frame — smooth and reliable. Polls until the node has simulation coords.
+  const focusOn = useCallback((id, targetZoom = 2.5) => {
+    let tries = 0;
+    const begin = () => {
+      const fg = fgRef.current;
+      const n = graphRef.current.nodes.find((x) => x.id === id);
+      if (!(fg && n && Number.isFinite(n.x) && Number.isFinite(n.y))) {
+        if (tries++ < 40) setTimeout(begin, 100);
+        return;
+      }
+      const from = { ...fg.centerAt(), z: fg.zoom() };
+      const to = { x: n.x, y: n.y, z: targetZoom };
+      const t0 = performance.now();
+      const dur = 600;
+      const ease = (t) => 1 - Math.pow(1 - t, 3); // easeOutCubic
+      const frame = (now) => {
+        const t = Math.min(1, (now - t0) / dur);
+        const e = ease(t);
+        try {
+          fg.centerAt(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, 0);
+          fg.zoom(from.z + (to.z - from.z) * e, 0);
+        } catch (_) {}
+        if (t < 1) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      // Guarantee the final position even if rAF is throttled (e.g. bg tab):
+      setTimeout(() => {
+        try { fg.centerAt(to.x, to.y, 0); fg.zoom(to.z, 0); } catch (_) {}
+      }, dur + 120);
+    };
+    begin();
+  }, []);
+
   const onNodeClick = useCallback((node) => {
     setSelected(node);
-    expand(node.id);
-    try { fgRef.current?.centerAt(node.x, node.y, 500); } catch (_) {}
-  }, [expand]);
+    focusOn(node.id);
+    setTimeout(() => expand(node.id), 650); // expand after the fly-to settles
+  }, [expand, focusOn]);
+
+  const focusResult = useCallback((node) => {
+    // ensure the node is on the canvas, then select and fly to it
+    const present = graphRef.current.nodes.some((n) => n.id === node.id);
+    if (!present) mergeGraph({ nodes: [node], links: [] });
+    setSelected(node);
+    focusOn(node.id);
+    setTimeout(() => expand(node.id), 650);
+    say(`Focused “${node.caption}”`);
+  }, [expand, mergeGraph, focusOn]);
 
   const doSearch = useCallback(async (e) => {
     e?.preventDefault();
     if (!term.trim()) { setResults([]); return; }
     try {
       const j = await (await fetch(`/api/search?q=${encodeURIComponent(term)}`)).json();
-      setResults(j.nodes || []);
-      say(`${(j.nodes || []).length} match(es) for “${term}”`);
+      const found = j.nodes || [];
+      setResults(found);
+      if (found.length === 0) { fail(`No match for “${term}”`); return; }
+      say(`${found.length} match(es) for “${term}”`);
+      // A single hit — jump straight to it.
+      if (found.length === 1) focusResult(found[0]);
     } catch (e2) { fail(String(e2)); }
-  }, [term]);
-
-  const focusResult = useCallback((node) => {
-    // ensure the node is on the canvas, then select + expand
-    mergeGraph({ nodes: [node], links: [] });
-    setSelected(node);
-    expand(node.id);
-  }, [expand, mergeGraph]);
+  }, [term, focusResult]);
 
   const totals = useMemo(() => {
     const n = meta.labels.reduce((a, b) => a + b.count, 0);
@@ -130,6 +233,8 @@ export default function Page() {
     <div className="app">
       <div className="topbar">
         <div className="brand">🌿 F&amp;F <span>Graph Explorer</span></div>
+
+        <div className="topbar-divider" />
 
         <form className="field" onSubmit={doSearch}>
           <input
@@ -149,6 +254,13 @@ export default function Page() {
         </div>
 
         <div className="spacer" />
+
+        <div className="topbar-group">
+          <button className={activePanel === 'builder' ? 'primary' : ''} onClick={() => togglePanel('builder')}>🧩 Pattern builder</button>
+          <button className={activePanel === 'saved' ? 'primary' : ''} onClick={() => togglePanel('saved')}>💾 Saved queries</button>
+        </div>
+
+        <div className="topbar-divider" />
         <button onClick={loadFull}>Reset view</button>
       </div>
 
@@ -157,9 +269,27 @@ export default function Page() {
           <div className="toolbar">
             <button onClick={() => fgRef.current?.zoomToFit(500, 60)}>Fit</button>
           </div>
-          <GraphView data={graph} selectedId={selected?.id} onNodeClick={onNodeClick} fgRef={fgRef} />
+          <GraphView data={graph} selectedId={selected?.id} onNodeClick={onNodeClick} fgRef={fgRef} fitSignal={fitSignal} layoutSignal={activePanel} />
           <div className={`status ${error ? 'error' : ''}`}>{error || status || 'Ready'}</div>
+          <div className="counter">
+            drawn: <b>{graph.nodes.length}</b>n · <b>{graph.links.length}</b>r
+            {meta.labels.length > 0 && <> &nbsp;|&nbsp; db: <b>{totals.n}</b>n · <b>{totals.r}</b>r</>}
+          </div>
         </div>
+
+        {activePanel === 'builder' && (
+          <PatternBuilder meta={meta} onRun={(cy) => runCypher(cy)} onSaveAs={(cy) => setSaveDialogCypher(cy)} onClose={() => setActivePanel(null)} />
+        )}
+        {activePanel === 'saved' && (
+          <SavedQueriesPanel
+            queries={savedQueries}
+            loading={savedQueriesLoading}
+            sample={meta.sample}
+            onRun={runSavedQuery}
+            onDelete={removeSavedQuery}
+            onClose={() => setActivePanel(null)}
+          />
+        )}
 
         <aside className="sidebar">
           {/* Search results */}
@@ -223,13 +353,29 @@ export default function Page() {
             />
             <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
               <button className="primary" onClick={() => cypher.trim() && runCypher(cypher)}>Run</button>
+              <button onClick={() => cypher.trim() && setSaveDialogCypher(cypher)} disabled={!cypher.trim() || meta.sample}
+                title={meta.sample ? 'Connect a real database to save queries.' : undefined}>
+                💾 Save as…
+              </button>
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
               Writes are blocked. Return nodes / relationships / paths to draw them.
+              {meta.sample && ' Saving is disabled in demo mode — connect a real database to save queries.'}
             </div>
           </div>
         </aside>
       </div>
+
+      {saveDialogCypher !== null && (
+        <SaveQueryDialog
+          initialCypher={saveDialogCypher}
+          meta={meta}
+          onSave={submitSave}
+          onCancel={() => { setSaveDialogCypher(null); setSaveError(''); }}
+          saving={saving}
+          error={saveError}
+        />
+      )}
     </div>
   );
 }

@@ -1,23 +1,29 @@
 import { NextResponse } from 'next/server';
 import { readQuery, toNode, toLink } from '../../../lib/neo4j';
+import { usingSample, SAMPLE } from '../../../lib/sample';
 
 export const dynamic = 'force-dynamic';
 
 // Full graph (this dataset is small — ~85 nodes — so returning all is fine).
 // `limit` caps nodes if the graph grows.
 export async function GET(request) {
+  if (usingSample()) return NextResponse.json(SAMPLE);
   try {
-    const limit = Number(new URL(request.url).searchParams.get('limit')) || 500;
-    const nodeRecs = await readQuery('MATCH (n) RETURN n LIMIT $limit', { limit });
+    const limit = Number(new URL(request.url).searchParams.get('limit')) || 10000;
+    // toInteger($limit): LIMIT requires an Integer, but JS numbers arrive as
+    // Float — passing a float parameter to LIMIT errors on real Neo4j/Aura.
+    const nodeRecs = await readQuery('MATCH (n) WHERE NOT n:SavedQuery RETURN n LIMIT toInteger($limit)', { limit });
     const nodes = nodeRecs.map((r) => toNode(r.get('n')));
     const ids = new Set(nodes.map((n) => n.id));
 
-    const relRecs = await readQuery('MATCH (a)-[r]->(b) RETURN r');
-    // keep only relationships whose endpoints are in the returned node set
-    const links = relRecs
-      .map((r) => toLink(r.get('r')))
-      .filter((l) => ids.has(l.source) && ids.has(l.target));
+    // Return endpoint ids explicitly so source/target always match node.id.
+    const relRecs = await readQuery(
+      'MATCH (a)-[r]->(b) RETURN elementId(a) AS s, elementId(b) AS t, r'
+    );
+    const allLinks = relRecs.map((rec) => toLink(rec.get('r'), rec.get('s'), rec.get('t')));
+    const links = allLinks.filter((l) => ids.has(l.source) && ids.has(l.target));
 
+    console.log(`[api/graph] nodes=${nodes.length} rels(db)=${allLinks.length} rels(kept)=${links.length}`);
     return NextResponse.json({ nodes, links });
   } catch (e) {
     return NextResponse.json({ error: String(e.message || e) }, { status: 500 });

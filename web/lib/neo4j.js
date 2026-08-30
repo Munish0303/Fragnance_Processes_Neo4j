@@ -19,9 +19,15 @@ export function getDriver() {
 
 const DB = () => process.env.NEO4J_DATABASE || 'neo4j';
 
+// Session factory shared by every module that talks to Neo4j, so the target
+// database name and driver singleton stay resolved in exactly one place.
+export function getSession(mode) {
+  return getDriver().session({ database: DB(), defaultAccessMode: mode });
+}
+
 // ---- Run a READ-ONLY query and return records ----------------------------
 export async function readQuery(cypher, params = {}) {
-  const session = getDriver().session({ database: DB(), defaultAccessMode: neo4j.session.READ });
+  const session = getSession(neo4j.session.READ);
   try {
     const res = await session.executeRead((tx) => tx.run(cypher, params));
     return res.records;
@@ -41,11 +47,13 @@ export function toNode(n) {
   };
 }
 
-export function toLink(r) {
+export function toLink(r, source, target) {
   return {
     id: r.elementId,
-    source: r.startNodeElementId,
-    target: r.endNodeElementId,
+    // Prefer explicit endpoint ids from the query (elementId(a)/elementId(b)) —
+    // guaranteed to match toNode().id. Fall back to the driver's fields.
+    source: source ?? r.startNodeElementId,
+    target: target ?? r.endNodeElementId,
     type: r.type,
     properties: r.properties,
   };

@@ -1,6 +1,8 @@
 # F&F Graph Explorer — a Bloom-style web app (Next.js + Neo4j + Vercel)
 
-An interactive graph explorer for the Flavour & Fragrance Neo4j graph — search, click-to-expand, saved "perspectives", and a read-only Cypher box. Deploys to Vercel.
+An interactive graph explorer for the Flavour & Fragrance Neo4j graph — search with fly-to, click-to-expand, saved "perspectives", a **no-code pattern builder** (drag/click labels + relationships to compose a query), and a read-only Cypher box. Deploys to Vercel.
+
+> **Runs with zero config.** If no `NEO4J_*` env vars are set, the app serves a small built-in **sample** F&F graph so you can try every feature immediately. Add `.env.local` (below) to use your real Aura data.
 
 ## Architecture (why it's safe)
 
@@ -70,11 +72,15 @@ vercel --prod
 > Aura Free instances pause after inactivity — the first request after a pause may take a few seconds while it resumes.
 
 ## Using it
-- **Search** an ingredient/process/CAS → click a result to focus it.
+- **Search** an ingredient/process/CAS → the camera **flies to** the node (a single match jumps straight there); click any result to focus it.
 - **Click a node** → see its properties and auto-expand its neighbours.
+- **🧩 Pattern builder** → drag (or click) **Label** and **Relationship** chips to compose a pattern like `(Ingredient)-[:INTERACTS_WITH]->(Ingredient)`; click a relationship token to flip its **direction** (→ / ← / —), type a name filter on any node, watch it compile to Cypher live, then **Run pattern**. No Cypher typing required.
 - **Saved perspective** dropdown → curated subgraphs (fixatives, SFE window, production chains…).
 - **Cypher (read-only)** box → run your own `MATCH … RETURN` and draw the result.
 - **Fit** / **Reset view** buttons to reframe.
 
 ## Tech
 Next.js 14 (App Router) · neo4j-driver 5 · react-force-graph-2d · Vercel serverless functions.
+
+## Dev note
+Don't run `npm run build` while `npm run dev` is running — they share the `.next` folder and it will corrupt the dev server (`Cannot find module './xxx.js'`). If that happens, stop both, `rm -rf .next`, and restart.

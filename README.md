@@ -2,9 +2,6 @@
 
 A Neo4j property-graph data model for **flavour & fragrance (F&F) creation and manufacturing**: how ingredients are made and combined, the processes that transform them, the parameters that control those processes, and the interactions between ingredients (synergy, fixative effects, incompatibilities).
 
-Built as an interview deliverable for a Givaudan-style brief:
-> *Design of a property graph data model for processes, parameters, ingredients and their interactions.*
-
 ## What's in here
 
 ```

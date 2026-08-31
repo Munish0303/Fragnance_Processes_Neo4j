@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import ParamAutocomplete from './ParamAutocomplete';
 
-function SavedQueryRow({ query, onRun, onDelete }) {
+function SavedQueryRow({ query, canDelete, onRun, onDelete }) {
   const hasParams = query.params && query.params.length > 0;
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({});
@@ -24,7 +24,7 @@ function SavedQueryRow({ query, onRun, onDelete }) {
           ) : (
             <button className="primary" onClick={run}>Run</button>
           )}
-          <button title="Delete" onClick={() => onDelete(query.id)}>🗑</button>
+          {canDelete && <button title="Delete" onClick={() => onDelete(query.id)}>🗑</button>}
         </div>
       </div>
 
@@ -46,7 +46,9 @@ function SavedQueryRow({ query, onRun, onDelete }) {
   );
 }
 
-export default function SavedQueriesPanel({ queries, loading, sample, onRun, onDelete, onClose }) {
+export default function SavedQueriesPanel({ queries, loading, sample, savingDisabledReason, onRun, onDelete, onClose }) {
+  // One fact, one prop: the reason saving is off, or null when it is allowed.
+  const canDelete = !savingDisabledReason;
   return (
     <div className="workspace">
       <div className="workspace-head">
@@ -62,12 +64,21 @@ export default function SavedQueriesPanel({ queries, loading, sample, onRun, onD
         )}
         {!sample && loading && <div className="hint">Loading…</div>}
         {!sample && !loading && queries.length === 0 && (
-          <div className="hint">No saved queries yet. Save one from the Cypher box.</div>
+          <div className="hint">
+            {canDelete
+              ? 'No saved queries yet. Save one from the Cypher box.'
+              : 'No saved queries on this deployment yet.'}
+          </div>
         )}
+        {/* The bin icons are hidden below rather than merely disabled; this says
+            why, so a visitor reads a deliberate choice, not a missing feature.
+            The refusal itself is enforced in the API routes. Sample mode has its
+            own message above, so this only speaks for the write gate. */}
+        {!sample && !canDelete && <div className="hint">{savingDisabledReason}</div>}
 
         <div className="saved-list">
           {queries.map((q) => (
-            <SavedQueryRow key={q.id} query={q} onRun={onRun} onDelete={onDelete} />
+            <SavedQueryRow key={q.id} query={q} canDelete={canDelete} onRun={onRun} onDelete={onDelete} />
           ))}
         </div>
       </div>

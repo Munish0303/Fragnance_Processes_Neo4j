@@ -1,5 +1,6 @@
-// Fallback demo graph used ONLY when no NEO4J_* env vars are set, so the app
-// runs with zero configuration. With a real .env.local this is never touched.
+// The built-in sample graph and its query implementations. This module owns the
+// sample *data*; lib/dataSource.js owns the decision of when it is served, so
+// there is exactly one notion of sample mode in the codebase.
 // Shape matches the serialisers in lib/neo4j.js (nodes: id/label/caption/props,
 // links: id/source/target/type/props).
 
@@ -57,7 +58,6 @@ const links = [
 ];
 
 export const SAMPLE = { nodes, links };
-export const usingSample = () => !process.env.NEO4J_URI;
 
 export function sampleMeta() {
   const labelCounts = {};
@@ -79,10 +79,10 @@ export function sampleSearch(q, label) {
   ).slice(0, 25);
 }
 
-// Lightweight approximation of a Cypher pattern for DEMO mode only: pulls the
+// Lightweight approximation of a Cypher pattern for the sample graph only: pulls the
 // relationship types and node labels out of the query text and returns the
 // induced subgraph. Not a real query engine — real filtering happens against
-// Neo4j when NEO4J_* env vars are set. Good enough to show the builder working.
+// Neo4j whenever the live database answers. Good enough to show the builder working.
 export function sampleCypher(query) {
   const relTypes = [...query.matchAll(/\[[a-zA-Z0-9_]*:(\w+)/g)].map((m) => m[1]);
   const labels = [...query.matchAll(/:(\w+)\s*[)]/g)].map((m) => m[1]);

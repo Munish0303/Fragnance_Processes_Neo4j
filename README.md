@@ -2,22 +2,44 @@
 
 A Neo4j property-graph data model for **flavour & fragrance (F&F) creation and manufacturing**: how ingredients are made and combined, the processes that transform them, the parameters that control those processes, and the interactions between ingredients (synergy, fixative effects, incompatibilities).
 
+Built as an interview deliverable for a Givaudan-style brief:
+> *Design of a property graph data model for processes, parameters, ingredients and their interactions.*
+
+## ▶ See it running
+
+**Live explorer:** → `TODO: paste the Vercel URL here after the first deploy`
+
+An interactive Bloom-style explorer over this graph — search with fly-to,
+click-to-expand, a no-code pattern builder, curated saved queries, and a
+read-only Cypher box. No install, nothing to configure: open the link.
+
+It runs on Neo4j Aura Free behind Next.js API routes on Vercel, and is built to
+sit unattended in front of strangers — a daily keep-alive stops the instance
+pausing, queries are bounded server-side, writes are gated off, and if the
+database is ever unreachable the app degrades to a small built-in sample graph
+with an explanatory banner instead of showing an error. How and why:
+[web/README.md](web/README.md#deploy-to-vercel).
+
 ## What's in here
 
 ```
-D:\Project
-├─ README.md                     ← you are here (install + load + demo)
+D:\Givaudian
+├─ README.md                     ← you are here (the live link + optional local setup)
+├─ CONTEXT.md                    ← domain glossary (the terms, no implementation)
 ├─ docs\
-│   └─ data-model.md             ← the design: labels, relationships, rationale, diagram
+│   ├─ data-model.md             ← the design: labels, relationships, rationale, diagram
+│   └─ agents\                   ← conventions the agent work in .scratch\ followed
 ├─ cypher\
 │   ├─ 01_schema.cypher          ← constraints + indexes (run first)
 │   ├─ 02_data.cypher            ← all nodes + relationships (run second)
-│   └─ 03_sample_queries.cypher  ← 10 demo queries showing the model in use
+│   ├─ 03_sample_queries.cypher  ← 10 demo queries showing the model in use
+│   └─ 04_saved_queries.cypher   ← curated saved queries for the explorer's panel
 ├─ loader\
 │   ├─ load.py                   ← optional Python loader (neo4j driver)
 │   └─ requirements.txt
-└─ web\                          ← Bloom-style graph explorer (Next.js → Vercel)
-    └─ README.md                 ← run locally + deploy; talks to Aura via server-side API
+├─ web\                          ← Bloom-style graph explorer (Next.js → Vercel)
+│   └─ README.md                 ← deployment, degradation, bounds, keep-alive, reseed
+└─ .scratch\                     ← the specs and tickets this was built from
 ```
 
 ## The model at a glance
@@ -30,7 +52,13 @@ Full rationale and diagram: **[docs/data-model.md](docs/data-model.md)**.
 
 ---
 
-## 1. Install Neo4j locally (Neo4j Desktop)
+## Run it yourself (optional)
+
+Everything below is the optional path — you only need it to hold the graph in
+your own database, extend the model, or run the explorer locally. To just *see*
+the project, use the [live explorer](#-see-it-running) above.
+
+### 1. Install Neo4j locally (Neo4j Desktop)
 
 1. Download **Neo4j Desktop** for Windows: https://neo4j.com/download/ and run the installer.
 2. Open Neo4j Desktop → **New** → **Create project** (call it `Givaudan F&F`).
@@ -46,16 +74,17 @@ Full rationale and diagram: **[docs/data-model.md](docs/data-model.md)**.
 
 ---
 
-## 2. Load the data — Option A: Neo4j Browser (no code)
+### 2. Load the data — Option A: Neo4j Browser (no code)
 
 1. In Neo4j Desktop, click **Open** to launch **Neo4j Browser**.
 2. Open `cypher\01_schema.cypher` in a text editor, copy its contents, paste into the Browser command line, and run (▶). This creates constraints + indexes.
 3. Do the same with `cypher\02_data.cypher`. It loads all nodes and relationships and prints node counts at the end.
-4. Explore with `cypher\03_sample_queries.cypher` — paste any query and run it.
+4. Do the same with `cypher\04_saved_queries.cypher` if you plan to run the web explorer — it seeds the curated entries its **Saved queries** panel lists. Re-running it is safe; it merges on a stable id.
+5. Explore with `cypher\03_sample_queries.cypher` — paste any query and run it.
 
 > Tip: you can also enable the **multi-statement editor** in Browser settings to paste a whole file at once. Otherwise run statement-by-statement (each ends in `;`).
 
-## 2. Load the data — Option B: Python loader (one command)
+### 2. Load the data — Option B: Python loader (one command)
 
 From a terminal in `D:\Givaudian\loader`:
 
@@ -77,7 +106,7 @@ The script is idempotent (uses `MERGE`), so running it twice won't duplicate any
 
 ---
 
-## 3. First things to try
+### 3. First things to try
 
 Visualise the whole graph (it's intentionally small enough to render):
 

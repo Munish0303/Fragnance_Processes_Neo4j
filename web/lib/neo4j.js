@@ -26,10 +26,14 @@ export function getSession(mode) {
 }
 
 // ---- Run a READ-ONLY query and return records ----------------------------
-export async function readQuery(cypher, params = {}) {
+// `timeout` (ms) is passed as the transaction's configured timeout, so the
+// database cancels an over-long query itself rather than us racing a timer and
+// abandoning a query that keeps on running. See lib/queryBounds.js.
+export async function readQuery(cypher, params = {}, { timeout } = {}) {
   const session = getSession(neo4j.session.READ);
+  const txConfig = timeout ? { timeout } : undefined;
   try {
-    const res = await session.executeRead((tx) => tx.run(cypher, params));
+    const res = await session.executeRead((tx) => tx.run(cypher, params), txConfig);
     return res.records;
   } finally {
     await session.close();

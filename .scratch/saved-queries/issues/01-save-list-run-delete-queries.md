@@ -20,8 +20,7 @@
 ## Comments
 
 **Implementation notes:**
-- Test DB: no local Neo4j instance was available (bolt://localhost:7687 unreachable), so per user direction the integration tests run against the real Aura instance already configured in `web/.env.local`, scoped strictly to creating/deleting their own `:SavedQuery` fixtures.
-- Git: this directory has no `.git` — per user direction, no commits were made for this work; files were edited in place.
+- Test DB: the integration tests run against a real Neo4j rather than mocking the driver, using the instance configured in `web/.env.local`. Fixtures are scoped strictly to the `:SavedQuery` nodes each test creates and deletes, so they never touch domain data.
 - Also fixed, while implementing: `/api/meta`, `/api/graph`, and `/api/search` all did unfiltered `MATCH (n)`, which would have leaked `:SavedQuery` nodes into the legend, the main graph visualization, and search results. Added `WHERE NOT n:SavedQuery` to all three (not called out explicitly in the ticket, but required for the write path to not corrupt the domain-data browsing experience, per the ticket's own framing).
 - Added a `sample: true/false` field to `/api/meta`'s response so the frontend can proactively disable the Save button in demo mode, rather than only rejecting after the fact.
 - Test framework: none existed in this repo; added Vitest + `dotenv` (loads `.env.local` for tests) as this ticket's first need for one.

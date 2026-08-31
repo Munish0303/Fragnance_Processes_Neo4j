@@ -2,6 +2,9 @@
   "name": "ff-graph-explorer",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "description": "Bloom-style graph explorer for the Flavour & Fragrance Neo4j graph",
   "scripts": {
     "dev": "next dev",

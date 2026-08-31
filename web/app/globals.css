@@ -130,6 +130,28 @@ textarea { width: 100%; resize: vertical; min-height: 64px; font-family: ui-mono
 
 .toolbar { position: absolute; right: 12px; top: 12px; z-index: 5; display: flex; gap: 6px; }
 
+/* ---- Source banner (degraded / unconfigured) ----
+   Floats over the canvas instead of pushing it down, and the wrapper is
+   click-through so the sample graph underneath stays fully draggable — a
+   reduced graph you cannot touch would be worse than no banner at all. */
+.source-banner-wrap {
+  position: absolute; left: 12px; top: 12px; right: 92px; z-index: 6;
+  display: flex; pointer-events: none;
+}
+.source-banner {
+  pointer-events: auto;
+  display: flex; align-items: flex-start; gap: 10px;
+  max-width: 560px; padding: 10px 12px;
+  background: rgba(22,27,34,.95); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow-sm);
+  font-size: 12px;
+}
+.source-banner.degraded { border-color: #6b5a2a; }
+.source-banner-icon { line-height: 1.4; }
+.source-banner-text { min-width: 0; }
+.source-banner-text .hint { margin-top: 2px; }
+.source-banner button { flex: none; }
+
 /* ---- Pattern builder (lives inside .workspace) ---- */
 .palettes { display: flex; gap: var(--space-4); flex-wrap: wrap; }
 .palette-title { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin-bottom: 6px; }

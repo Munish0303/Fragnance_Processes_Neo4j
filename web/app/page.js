@@ -4,7 +4,9 @@ import GraphView from '../components/GraphView';
 import PatternBuilder from '../components/PatternBuilder';
 import SavedQueriesPanel from '../components/SavedQueriesPanel';
 import SaveQueryDialog from '../components/SaveQueryDialog';
+import SourceBanner from '../components/SourceBanner';
 import { colorFor } from '../lib/palette';
+import { CYPHER_SAMPLE_NOTICE, sourceNotice } from '../lib/sourceNotice';
 
 // Saved "perspectives" — curated read-only queries that return subgraphs.
 const PRESETS = [
@@ -17,6 +19,12 @@ const PRESETS = [
   { name: 'Production chains (PRECEDES)', q: 'MATCH p=(:Process)-[:PRECEDES*1..3]->(:Process) RETURN p' },
   { name: 'Ingredients by odour family', q: 'MATCH p=(:Ingredient)-[:BELONGS_TO]->(:OdorFamily) RETURN p' },
 ];
+
+// The one phrasing for a control disabled by the deployment-wide write gate,
+// so every affordance that reflects the gate says the same thing and it reads
+// as deliberate rather than broken. The gate is enforced in the API routes;
+// this is only how the UI reflects it.
+const SAVING_OFF_HINT = 'Saving and deleting are off on this public demo.';
 
 // Drop links whose endpoints aren't present, so the force graph never crashes.
 function sanitize({ nodes, links }) {
@@ -41,6 +49,7 @@ export default function Page() {
   const [saveDialogCypher, setSaveDialogCypher] = useState(null); // string when open, null when closed
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const requestFit = useCallback(() => setFitSignal((s) => s + 1), []);
   const togglePanel = useCallback((name) => setActivePanel((prev) => (prev === name ? null : name)), []);
 
@@ -52,11 +61,12 @@ export default function Page() {
   const say = (m) => { setStatus(m); setError(''); };
   const fail = (m) => { setError(m); setStatus(''); };
 
-  const replaceGraph = useCallback((g) => {
+  const replaceGraph = useCallback((g, note) => {
     const clean = sanitize(g);
     setGraph(clean);
     requestFit(); // reframe whenever we swap in a whole new graph
-    say(`${clean.nodes.length} nodes · ${clean.links.length} relationships`);
+    const counts = `${clean.nodes.length} nodes · ${clean.links.length} relationships`;
+    say(note ? `${counts} — ${note}` : counts);
   }, [requestFit]);
 
   // Merge new nodes/links into the current graph (for expand).
@@ -77,16 +87,36 @@ export default function Page() {
     } catch (_) {}
   }, []);
 
+  // Every dual-source response says which source answered, so any of them can
+  // correct the banner — an instance that falls asleep mid-session degrades on
+  // the next query, not only on the next /api/meta.
+  const noteSource = useCallback((j) => {
+    if (!j || !j.source) return;
+    setMeta((prev) => (prev.source === j.source && prev.reason === j.reason
+      ? prev
+      : { ...prev, source: j.source, reason: j.reason ?? null }));
+  }, []);
+
   const loadFull = useCallback(async () => {
     say('Loading graph…');
-    loadMeta(); // keep legend / db counter in sync with the live database
+    // Started first so the two requests overlap, awaited before returning so
+    // the banner's retry only reports itself done once the source has been
+    // re-reported. loadMeta never rejects — it swallows its own failures.
+    const metaLoaded = loadMeta();
     try {
       const r = await fetch('/api/graph', { cache: 'no-store' });
       const j = await r.json();
-      if (j.error) return fail(j.error);
-      replaceGraph(j);
+      if (j.error) { fail(j.error); } else { replaceGraph(j); }
     } catch (e) { fail(String(e)); }
+    await metaLoaded;
   }, [replaceGraph, loadMeta]);
+
+  // The banner's retry is the same load the app does on mount: a successful
+  // one swaps in the live graph and clears the banner, with no page reload.
+  const retryLive = useCallback(async () => {
+    setRetrying(true);
+    try { await loadFull(); } finally { setRetrying(false); }
+  }, [loadFull]);
 
   const loadSavedQueries = useCallback(async () => {
     setSavedQueriesLoading(true);
@@ -109,11 +139,23 @@ export default function Page() {
         body: JSON.stringify({ query: q, params }),
       });
       const j = await r.json();
+      // A bounded query's message already says which limit was hit and what to
+      // do about it, so rendering the server's wording keeps one source of truth.
       if (j.error) return fail(j.error);
-      if (!j.nodes.length) return fail('Query returned no nodes/relationships to draw.');
-      replaceGraph(j);
+      noteSource(j);
+      // Sample mode pattern-matches the query rather than running it, so say so
+      // on both paths — a silently plausible answer, or an empty one blamed on
+      // the query, would both read as the feature working or broken rather
+      // than reduced.
+      const onSample = j.source === 'sample';
+      if (!j.nodes.length) {
+        return fail(onSample
+          ? `Nothing matched. ${CYPHER_SAMPLE_NOTICE}`
+          : 'Query returned no nodes/relationships to draw.');
+      }
+      replaceGraph(j, onSample ? CYPHER_SAMPLE_NOTICE : undefined);
     } catch (e) { fail(String(e)); }
-  }, [replaceGraph]);
+  }, [replaceGraph, noteSource]);
 
   const submitSave = useCallback(async ({ name, description, cypher, createdBy, paramOverrides }) => {
     setSaving(true);
@@ -229,6 +271,24 @@ export default function Page() {
     return { n, r };
   }, [meta]);
 
+  // Which source answered — reported by every dual-source API response
+  // (lib/dataSource.js). 'sample' means unconfigured or degraded.
+  const onSampleData = meta.source === 'sample';
+  // Unconfigured and degraded are both sample, and read very differently.
+  const notice = useMemo(() => sourceNotice(meta), [meta]);
+  // Two separate reasons Save can be off, with two different explanations: a
+  // demo graph has nowhere to save to, a gated deployment deliberately won't.
+  // Neither is the enforcement point — the API routes are (spec: the gate must
+  // not be bypassable by calling the endpoint directly).
+  // Until /api/meta answers we know neither, so Save stays disabled under a
+  // neutral reason rather than asserting a gate a trusted deployment doesn't
+  // have — story 19's single variable should never be contradicted on screen.
+  const savingDisabledReason = meta.source === undefined
+    ? 'Checking whether saving is available…'
+    : (onSampleData
+      ? 'Connect a real database to save queries.'
+      : (meta.savedQueryWrites ? null : SAVING_OFF_HINT));
+
   return (
     <div className="app">
       <div className="topbar">
@@ -269,6 +329,7 @@ export default function Page() {
           <div className="toolbar">
             <button onClick={() => fgRef.current?.zoomToFit(500, 60)}>Fit</button>
           </div>
+          <SourceBanner notice={notice} onRetry={retryLive} retrying={retrying} />
           <GraphView data={graph} selectedId={selected?.id} onNodeClick={onNodeClick} fgRef={fgRef} fitSignal={fitSignal} layoutSignal={activePanel} />
           <div className={`status ${error ? 'error' : ''}`}>{error || status || 'Ready'}</div>
           <div className="counter">
@@ -278,13 +339,14 @@ export default function Page() {
         </div>
 
         {activePanel === 'builder' && (
-          <PatternBuilder meta={meta} onRun={(cy) => runCypher(cy)} onSaveAs={(cy) => setSaveDialogCypher(cy)} onClose={() => setActivePanel(null)} />
+          <PatternBuilder meta={meta} savingDisabledReason={savingDisabledReason} onRun={(cy) => runCypher(cy)} onSaveAs={(cy) => setSaveDialogCypher(cy)} onClose={() => setActivePanel(null)} />
         )}
         {activePanel === 'saved' && (
           <SavedQueriesPanel
             queries={savedQueries}
             loading={savedQueriesLoading}
-            sample={meta.sample}
+            sample={onSampleData}
+            savingDisabledReason={savingDisabledReason}
             onRun={runSavedQuery}
             onDelete={removeSavedQuery}
             onClose={() => setActivePanel(null)}
@@ -353,14 +415,14 @@ export default function Page() {
             />
             <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
               <button className="primary" onClick={() => cypher.trim() && runCypher(cypher)}>Run</button>
-              <button onClick={() => cypher.trim() && setSaveDialogCypher(cypher)} disabled={!cypher.trim() || meta.sample}
-                title={meta.sample ? 'Connect a real database to save queries.' : undefined}>
+              <button onClick={() => cypher.trim() && setSaveDialogCypher(cypher)} disabled={!cypher.trim() || Boolean(savingDisabledReason)}
+                title={savingDisabledReason || undefined}>
                 💾 Save as…
               </button>
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
               Writes are blocked. Return nodes / relationships / paths to draw them.
-              {meta.sample && ' Saving is disabled in demo mode — connect a real database to save queries.'}
+              {savingDisabledReason && ` ${savingDisabledReason}`}
             </div>
           </div>
         </aside>

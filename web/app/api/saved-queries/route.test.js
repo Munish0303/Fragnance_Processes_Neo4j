@@ -7,7 +7,18 @@ import { deleteSavedQuery } from '../../../lib/savedQueries';
 
 const createdIds = [];
 
+// Writes are gated off by default (ticket 03), so the fixtures that create
+// saved queries have to opt in the way a trusted deployment would.
+const realWriteFlag = process.env.ALLOW_SAVED_QUERY_WRITES;
+beforeEach(() => { process.env.ALLOW_SAVED_QUERY_WRITES = 'true'; });
+afterEach(() => {
+  if (realWriteFlag === undefined) delete process.env.ALLOW_SAVED_QUERY_WRITES;
+  else process.env.ALLOW_SAVED_QUERY_WRITES = realWriteFlag;
+});
+
 afterEach(async () => {
+  // Cleanup goes through the library, not the gated route, so it is unaffected
+  // by whatever a test left the flag set to.
   while (createdIds.length) await deleteSavedQuery(createdIds.pop());
 });
 
@@ -125,5 +136,43 @@ describe('sample mode (no NEO4J_URI configured)', () => {
     const res = await GET();
     const body = await res.json();
     expect(body.queries).toEqual([]);
+  });
+});
+
+describe('the write gate (POST)', () => {
+  // Called directly, not through the UI: the gate must hold for anyone who
+  // finds the endpoint, whatever the browser is showing them.
+  it('refuses a create when the gate is absent', async () => {
+    delete process.env.ALLOW_SAVED_QUERY_WRITES;
+    const res = await POST(postRequest({ name: 'Gated', cypher: 'MATCH (n:Ingredient) RETURN n LIMIT 1' }));
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toMatch(/disabled on this deployment/i);
+    expect(body.error).not.toMatch(/connect a real database/i);
+  });
+
+  it('refuses a create when the gate is explicitly off', async () => {
+    process.env.ALLOW_SAVED_QUERY_WRITES = 'false';
+    const res = await POST(postRequest({ name: 'Gated', cypher: 'MATCH (n:Ingredient) RETURN n LIMIT 1' }));
+    expect(res.status).toBe(403);
+  });
+
+  it('creates when the gate is on', async () => {
+    process.env.ALLOW_SAVED_QUERY_WRITES = 'true';
+    const res = await POST(postRequest({ name: 'Gate on', cypher: 'MATCH (n:Ingredient) RETURN n LIMIT 1' }));
+    expect(res.status).toBe(201);
+    createdIds.push((await res.json()).id);
+  });
+
+  it('leaves GET unaffected by the gate', async () => {
+    const created = await POST(postRequest({ name: 'Readable while gated', cypher: 'MATCH (n:Ingredient) RETURN n LIMIT 1' }));
+    const { id } = await created.json();
+    createdIds.push(id);
+
+    delete process.env.ALLOW_SAVED_QUERY_WRITES;
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const { queries } = await res.json();
+    expect(queries.some((q) => q.id === id)).toBe(true);
   });
 });

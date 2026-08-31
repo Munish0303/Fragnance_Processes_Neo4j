@@ -51,11 +51,10 @@ const Chip = ({ children, color, onClick, onDragStart, title }) => (
   </button>
 );
 
-export default function PatternBuilder({ meta, onRun, onSaveAs, onClose }) {
+export default function PatternBuilder({ meta, savingDisabledReason, onRun, onSaveAs, onClose }) {
   const [tokens, setTokens] = useState([]);
   const labels = meta.labels?.map((l) => l.label) || [];
   const rels = meta.relationships?.map((r) => r.type) || [];
-
   const lastKind = tokens.length ? tokens[tokens.length - 1].kind : null;
 
   const addNode = (label) => {
@@ -166,11 +165,17 @@ export default function PatternBuilder({ meta, onRun, onSaveAs, onClose }) {
       </div>
 
       <div className="workspace-foot">
+        {/* A disabled button suppresses pointer events, and with them its own
+            tooltip, so the reason is written out rather than left to `title`.
+            flexBasis gives it the whole first line of the wrapping foot. */}
+        {savingDisabledReason && (
+          <div className="hint" style={{ flexBasis: '100%' }}>{savingDisabledReason}</div>
+        )}
         <button onClick={() => setTokens([])}>Clear</button>
         <div className="spacer" />
         <button className="primary" disabled={!cypher} onClick={() => cypher && onRun(cypher)}>Run pattern</button>
-        <button onClick={() => cypher && onSaveAs(cypher)} disabled={!cypher || meta.sample}
-          title={meta.sample ? 'Connect a real database to save queries.' : undefined}>
+        <button onClick={() => cypher && onSaveAs(cypher)} disabled={!cypher || Boolean(savingDisabledReason)}
+          title={savingDisabledReason || undefined}>
           💾 Save as…
         </button>
       </div>

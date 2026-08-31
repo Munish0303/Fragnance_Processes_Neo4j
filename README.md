@@ -2,9 +2,6 @@
 
 A Neo4j property-graph data model for **flavour & fragrance (F&F) creation and manufacturing**: how ingredients are made and combined, the processes that transform them, the parameters that control those processes, and the interactions between ingredients (synergy, fixative effects, incompatibilities).
 
-Built as an interview deliverable for a Givaudan-style brief:
-> *Design of a property graph data model for processes, parameters, ingredients and their interactions.*
-
 ## ▶ See it running
 
 **Live explorer:** → `TODO: paste the Vercel URL here after the first deploy`
@@ -23,7 +20,6 @@ with an explanatory banner instead of showing an error. How and why:
 ## What's in here
 
 ```
-D:\Givaudian
 ├─ README.md                     ← you are here (the live link + optional local setup)
 ├─ CONTEXT.md                    ← domain glossary (the terms, no implementation)
 ├─ docs\
